@@ -1,43 +1,77 @@
-# Rapha's Way – GitHub Pages / PWA
+const CACHE_NAME='raphas-way-5.10.3-github-v2';
+const APP_SHELL=[
+  './',
+  './index.html',
+  './manifest.webmanifest',
+  './favicon-32.png',
+  './apple-touch-icon.png',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-512.png'
+];
 
-Dieses Paket ist direkt für GitHub Pages vorbereitet.
+self.addEventListener('install',event=>{
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then(cache=>cache.addAll(APP_SHELL))
+      .then(()=>self.skipWaiting())
+  );
+});
 
-## Enthaltene Dateien
+self.addEventListener('activate',event=>{
+  event.waitUntil(
+    caches.keys()
+      .then(keys=>Promise.all(keys.filter(key=>key!==CACHE_NAME).map(key=>caches.delete(key))))
+      .then(()=>self.clients.claim())
+  );
+});
 
-- `index.html` – vollständige App
-- `manifest.webmanifest` – Installationsdaten der PWA
-- `sw.js` – Offline-Cache und Service Worker
-- `icons/` – App-Icons für Android, iPhone und Browser
-- `.nojekyll` – verhindert eine unnötige Jekyll-Verarbeitung
+self.addEventListener('fetch',event=>{
+  const request=event.request;
+  if(request.method!=='GET')return;
 
-## Auf GitHub Pages veröffentlichen
+  const url=new URL(request.url);
+  if(url.origin!==self.location.origin)return;
 
-1. Öffne dein Repository `raphas-way`.
-2. Lösche oder ersetze dort die bisherigen App-Dateien.
-3. Lade **den Inhalt dieses Ordners** ins Hauptverzeichnis des Repositorys hoch.
-4. Öffne `Settings → Pages`.
-5. Wähle unter `Build and deployment`:
-   - Source: `Deploy from a branch`
-   - Branch: `main`
-   - Folder: `/ (root)`
-6. Speichern und die angezeigte Pages-URL öffnen.
+  if(request.mode==='navigate'){
+    event.respondWith(
+      fetch(request)
+        .then(response=>{
+          const copy=response.clone();
+          caches.open(CACHE_NAME).then(cache=>cache.put('./index.html',copy));
+          return response;
+        })
+        .catch(()=>caches.match('./index.html'))
+    );
+    return;
+  }
 
-Bei einem Repository namens `raphas-way` lautet die Adresse typischerweise:
+  event.respondWith(
+    caches.match(request).then(cached=>{
+      const network=fetch(request).then(response=>{
+        if(response&&response.ok){
+          const copy=response.clone();
+          caches.open(CACHE_NAME).then(cache=>cache.put(request,copy));
+        }
+        return response;
+      }).catch(()=>cached);
+      return cached||network;
+    })
+  );
+});
 
-`https://DEIN-BENUTZERNAME.github.io/raphas-way/`
-
-## Installation
-
-### Android / Pixel
-Die Pages-URL in Chrome öffnen → Browsermenü → `App installieren` oder `Zum Startbildschirm hinzufügen`.
-
-### iPhone
-Die Pages-URL in Safari öffnen → Teilen → `Zum Home-Bildschirm`.
-
-## KI-Worker
-
-Die Google-Gemini-Worker-URL wird weiterhin innerhalb der App unter `Mehr → KI-Coach` eingetragen. Sie gehört nicht in diese ZIP-Datei.
-
-## Update-Hinweis
-
-Nach einem Upload kann der Service Worker noch kurz die alte Fassung anzeigen. App vollständig schliessen und erneut öffnen. Bei Bedarf Browserdaten der Seite löschen oder den Cache-Namen in `sw.js` erhöhen.
+self.addEventListener('notificationclick',event=>{
+  event.notification.close();
+  const target=event.notification.data?.url||'./#coach';
+  event.waitUntil(
+    clients.matchAll({type:'window',includeUncontrolled:true}).then(list=>{
+      for(const client of list){
+        if('focus'in client){
+          client.navigate(target);
+          return client.focus();
+        }
+      }
+      return clients.openWindow(target);
+    })
+  );
+});
